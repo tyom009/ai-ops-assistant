@@ -3,7 +3,6 @@ import os
 import django
 import sys
 
-
 from asgiref.sync import sync_to_async
 from pathlib import Path
 from aiogram import Bot, Dispatcher
@@ -14,14 +13,13 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
 from dotenv import load_dotenv
 
-
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
-
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
 
+from ai.services import analyze_report
 from operations.services import get_pending_tasks
 from operations.services import get_tasks_for_member
 from operations.services import save_daily_report
@@ -37,7 +35,7 @@ class ReportStates(StatesGroup):
     waiting_for_work_done = State()
     waiting_for_next_steps = State()
     waiting_for_blockers = State()
-
+    waiting_for_correction = State()
 
 @dp.message(CommandStart())
 async def start_handler(message: Message):
@@ -45,25 +43,58 @@ async def start_handler(message: Message):
 
 @dp.message(ReportStates.waiting_for_work_done)
 async def process_work_done(message: Message, state: FSMContext):
+    if not message.text:
+        await message.answer("Please send a text message.")
+        return
+
     await state.update_data(work_done=message.text)
     await state.set_state(ReportStates.waiting_for_next_steps)
     await message.answer("What are your next steps?")
 
 @dp.message(ReportStates.waiting_for_next_steps)
 async def process_next_steps(message: Message, state: FSMContext):
+    if not message.text:
+        await message.answer("Please send a text message.")
+        return
+
     await state.update_data(next_steps=message.text)
     await state.set_state(ReportStates.waiting_for_blockers)
     await message.answer("Did you have any blockers or problems?")
 
 @dp.message(ReportStates.waiting_for_blockers)
 async def process_blockers(message: Message, state: FSMContext):
-    await state.update_data(blockers=message.text)
+    if not message.text:
+        await message.answer("Please send a text message.")
+        return
 
+    await state.update_data(blockers=message.text)
     data = await state.get_data()
+
+    analysis = analyze_report(
+    work_done=data["work_done"],
+    next_steps=data["next_steps"],
+    blockers=data["blockers"],
+    )
+    
+    if not analysis["is_clear"]:
+        await state.update_data(correction_field=analysis["field"])
+
+        if analysis["field"] == "work_done":
+            await message.answer("Please describe what work you completed.")
+
+        elif analysis["field"] == "next_steps":
+            await message.answer("Please describe your next steps.")
+
+        elif analysis["field"] == "blockers":
+            await message.answer("Please describe your blockers.")
+
+        await state.set_state(ReportStates.waiting_for_correction)
+        
+        return
 
     telegram_user_id = message.from_user.id
 
-    status, report = await sync_to_async(save_daily_report)(
+    status = await sync_to_async(save_daily_report)(
         telegram_user_id=telegram_user_id,
         work_done=data["work_done"],
         next_steps=data["next_steps"],
@@ -93,10 +124,78 @@ async def process_blockers(message: Message, state: FSMContext):
 
     await state.clear()
 
+@dp.message(ReportStates.waiting_for_correction)
+async def process_correction(message: Message, state: FSMContext):
+    if not message.text:
+        await message.answer("Please send a text message.")
+        return
+    
+    data = await state.get_data()
+
+    field = data["correction_field"]
+
+    await state.update_data(**{field: message.text})
+
+    data = await state.get_data()
+
+    analysis = analyze_report(
+        work_done=data["work_done"],
+        next_steps=data["next_steps"],
+        blockers=data["blockers"],
+    )
+
+    if not analysis["is_clear"]:
+        await state.update_data(correction_field=analysis["field"])
+
+        if analysis["field"] == "work_done":
+            await message.answer("Please describe what work you completed.")
+
+        elif analysis["field"] == "next_steps":
+            await message.answer("Please describe your next steps.")
+
+        elif analysis["field"] == "blockers":
+            await message.answer("Please describe your blockers.")
+
+        return
+
+    telegram_user_id = message.from_user.id
+
+    status = await sync_to_async(save_daily_report)(
+        telegram_user_id=telegram_user_id,
+        work_done=data["work_done"],
+        next_steps=data["next_steps"],
+        blockers=data["blockers"],
+    )
+
+    if status == "member_not_found":
+        await message.answer("You are not registered as a team member.")
+        await state.clear()
+        return
+
+    elif status == "already_exists":
+        await message.answer(
+            "You have already submitted your daily report today."
+        )
+        await state.clear()
+        return
+
+    elif status == "created":
+        await message.answer(
+            "Your daily report has been saved successfully!\n\n"
+            f"Work done: {data['work_done']}\n"
+            f"Next steps: {data['next_steps']}\n"
+            f"Blockers: {data['blockers']}"
+        )
+
+    await state.clear()
+
 @dp.message()
 async def message_handler(message: Message, state: FSMContext):
-    print(message.from_user.id)
-    text = message.text.lower()
+    if not message.text:
+        await message.answer("Please send a text message.")
+        return
+
+    text = message.text.strip().lower()
 
     if text == "hello" or text == "hi":
         await message.answer("Hello! How can I help you?")
