@@ -19,7 +19,7 @@ sys.path.insert(0, str(BASE_DIR))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
 
-from ai.services import analyze_report
+from ai.services import analyze_report, analyze_urgency
 from operations.services import get_pending_tasks
 from operations.services import get_tasks_for_member
 from operations.services import save_daily_report
@@ -91,6 +91,14 @@ async def process_blockers(message: Message, state: FSMContext):
         await state.set_state(ReportStates.waiting_for_correction)
         
         return
+
+    is_urgent = analyze_urgency(data["blockers"])
+    
+    if is_urgent:
+        await message.answer(
+            "⚠️ Your report contains a potentially urgent problem. "
+            "The manager will be notified."
+        )
 
     telegram_user_id = message.from_user.id
 

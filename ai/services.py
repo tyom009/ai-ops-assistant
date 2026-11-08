@@ -22,6 +22,14 @@ VAGUE_BLOCKER_ANSWERS = [
     "issues",
 ]
 
+#---------- Urgent part ----------
+URGENT_PHRASES = [
+    "production is down",
+    "system is down",
+    "critical",
+    "users cannot access",
+]
+
 def analyze_report(work_done, next_steps, blockers):
     if not work_done.strip():
         return {
@@ -77,3 +85,12 @@ def analyze_report(work_done, next_steps, blockers):
         "field": None,
         "reason": None,
     }
+
+def analyze_urgency(blockers):
+    text = blockers.lower()
+
+    for phrase in URGENT_PHRASES:
+        if phrase in text:
+            return True
+
+    return False
