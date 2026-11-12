@@ -1,5 +1,5 @@
 from django.utils import timezone
-from operations.models import Task, TeamMember, DailyReport
+from operations.models import Task, TeamMember, DailyReport, ApprovalRequest
 
 def get_pending_tasks():
     tasks = Task.objects.filter(status="pending")
@@ -71,3 +71,58 @@ def save_daily_report(telegram_user_id, work_done, next_steps, blockers):
     )
 
     return "created", report
+
+def get_team_status():
+    return {
+        "total_members": TeamMember.objects.count(),
+        "total_tasks": Task.objects.count(),
+        "pending": Task.objects.filter(status="pending").count(),
+        "in_progress": Task.objects.filter(status="in_progress").count(),
+        "completed": Task.objects.filter(status="completed").count(),
+        "high_priority": Task.objects.filter(priority="high").count(),
+    }
+
+def create_approval_request(task_id, proposed_priority, reason):
+    task = Task.objects.get(id=task_id)
+
+    approval_request = ApprovalRequest.objects.create(
+        task=task,
+        proposed_priority=proposed_priority,
+        reason=reason,
+    )
+
+    return approval_request
+
+def approve_request(request_id):
+    approval_request = ApprovalRequest.objects.get(id=request_id)
+
+    if approval_request.status != "pending":
+        return False
+
+    task = approval_request.task
+    task.priority = approval_request.proposed_priority
+    task.save()
+
+    approval_request.status = "approved"
+    approval_request.save()
+
+    return True
+
+def reject_request(request_id):
+    approval_request = ApprovalRequest.objects.get(id=request_id)
+
+    if approval_request.status != "pending":
+        return False
+
+    approval_request.status = "rejected"
+    approval_request.save()
+
+    return True
+
+def get_manager():
+    try:
+        manager = TeamMember.objects.get(is_manager=True)
+    except TeamMember.DoesNotExist:
+        return None
+
+    return manager

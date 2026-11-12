@@ -15,6 +15,7 @@ VAGUE_NEXT_STEP_ANSWERS = [
     "continue",
     "work",
     "nothing",
+    "tomorrow",
 ]
 
 VAGUE_BLOCKER_ANSWERS = [
