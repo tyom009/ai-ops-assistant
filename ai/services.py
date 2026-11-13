@@ -1,3 +1,5 @@
+from operations.services import create_approval_request
+
 VAGUE_ANSWERS = [
     "worked",
     "continue",
@@ -95,3 +97,61 @@ def analyze_urgency(blockers):
             return True
 
     return False
+
+HIGH_PRIORITY_KEYWORDS = [
+    "production is down",
+    "system is down",
+    "security issue",
+    "users cannot access",
+]
+
+LOW_PRIORITY_KEYWORDS = [
+    "documentation",
+    "update design",
+    "minor improvement",
+]
+
+
+def suggest_task_priority(task_title):
+    text = task_title.lower()
+
+    for keyword in HIGH_PRIORITY_KEYWORDS:
+        if keyword in text:
+            return {
+                "priority": "high",
+                "reason": f"Task contains critical issue: {keyword}",
+            }
+
+    for keyword in LOW_PRIORITY_KEYWORDS:
+        if keyword in text:
+            return {
+                "priority": "low",
+                "reason": f"Task appears to be a minor improvement: {keyword}",
+            }
+
+    return {
+        "priority": "normal",
+        "reason": "No critical or low-priority keywords were found.",
+    }
+
+def analyze_task_priority(task):
+    result = suggest_task_priority(task.title)
+
+    if result["priority"] == task.priority:
+        return None
+
+    return result
+
+def create_task_priority_approval(task):
+    suggestion = analyze_task_priority(task)
+
+    if suggestion is None:
+        return None
+
+    approval_request = create_approval_request(
+        task_id=task.id,
+        proposed_priority=suggestion["priority"],
+        reason=suggestion["reason"],
+    )
+
+    return approval_request

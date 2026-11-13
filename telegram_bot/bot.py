@@ -20,6 +20,7 @@ from aiogram.types import (
     CallbackQuery,
 )
 
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
@@ -27,6 +28,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
 
 from ai.services import analyze_report, analyze_urgency
+from ai.services import create_task_priority_approval
 from operations.services import get_manager
 from operations.services import get_pending_tasks
 from operations.services import get_tasks_for_member
@@ -303,6 +305,56 @@ async def create_and_send_approval_request(
     )
 
     return approval_request
+
+@dp.message(F.text.startswith("/analyze_task"))
+async def analyze_task_handler(message: Message, bot: Bot):
+    parts = message.text.split()
+
+    if len(parts) != 2:
+        await message.answer(
+            "Please use: /analyze_task TASK_ID"
+        )
+        return
+
+    try:
+        task_id = int(parts[1])
+    except ValueError:
+        await message.answer(
+            "Task ID must be a number."
+        )
+        return
+
+    task = await sync_to_async(
+        Task.objects.filter(id=task_id).first
+    )()
+
+    if task is None:
+        await message.answer("Task not found.")
+        return
+
+    approval_request = await sync_to_async(
+        create_task_priority_approval
+    )(task)
+
+    if approval_request is None:
+        await message.answer(
+            "No priority change is needed for this task."
+        )
+        return
+
+    manager = await sync_to_async(get_manager)()
+
+    if manager is None or not manager.telegram_user_id:
+        await message.answer("Manager not found.")
+        return
+
+    await send_approval_request(
+        bot,
+        manager.telegram_user_id,
+        approval_request,
+    )
+
+    await message.answer("AI analysis completed. Approval request sent!")
 
 @dp.callback_query(F.data.startswith("approve_"))
 async def approve_callback(callback: CallbackQuery):
