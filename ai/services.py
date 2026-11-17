@@ -1,4 +1,11 @@
 from operations.services import create_approval_request
+import os
+from google import genai
+import json
+
+GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+
+client = genai.Client(api_key=GEMINI_API_KEY)
 
 VAGUE_ANSWERS = [
     "worked",
@@ -143,9 +150,9 @@ def analyze_task_priority(task):
     return result
 
 def create_task_priority_approval(task):
-    suggestion = analyze_task_priority(task)
+    suggestion = analyze_task_with_gemini(task)
 
-    if suggestion is None:
+    if suggestion["priority"] == task.priority:
         return None
 
     approval_request = create_approval_request(
@@ -155,3 +162,49 @@ def create_task_priority_approval(task):
     )
 
     return approval_request
+
+def test_gemini():
+    response = client.models.generate_content(
+        model="gemini-3.8-flash",
+        contents="Explain in one simple sentence what an AI assistant does.",
+    )
+
+    return response.text
+
+def analyze_task_with_gemini(task):
+    prompt = f"""
+    You are an AI assistant that analyzes task priorities.
+
+    Analyze the following task:
+
+    Task title: {task.title}
+    Current priority: {task.priority}
+
+    Choose one priority using these definitions:
+
+    - low: Minor improvements, documentation updates, or tasks with little impact.
+    - normal: Regular tasks that are important but not urgent.
+    - high: Critical issues that affect users, production systems, security, or major deadlines.
+
+    If the current priority is correct, keep it.
+    If it is incorrect, suggest a better priority.
+
+    Return your answer in JSON format only:
+
+    {{
+        "priority": "low, normal, or high",
+        "reason": "A short explanation of your decision."
+    }}
+    """
+
+    response = client.interactions.create(
+        model="gemini-3.5-flash-lite",
+        input=prompt,
+    )
+
+    text = response.output_text.strip()
+
+    text = text.replace("```json", "")
+    text = text.replace("```", "")
+
+    return json.loads(text)
