@@ -126,3 +126,48 @@ def get_manager():
         return None
 
     return manager
+
+def count_pending_tasks():
+    return Task.objects.filter(status="pending").count()
+
+def count_completed_tasks():
+    return Task.objects.filter(status="completed").count()
+
+def count_in_progress_tasks():
+    return Task.objects.filter(status="in_progress").count()
+
+def get_task_counts():
+    return {
+        "pending": count_pending_tasks(),
+        "completed": count_completed_tasks(),
+        "in_progress": count_in_progress_tasks(),
+    }
+
+def get_tasks_by_member_name(member_name):
+    tasks = Task.objects.filter(
+        assigned_to__name__iexact=member_name
+    )
+
+    return [
+        {
+            "title": task.title,
+            "status": task.status,
+            "priority": task.priority,
+        }
+        for task in tasks
+    ]
+
+def get_today_reports():
+    today = timezone.localdate()
+
+    reports = DailyReport.objects.filter(report_date=today).select_related("member")
+
+    return [
+        {
+            "member": report.member.name,
+            "work_done": report.work_done,
+            "next_steps": report.next_steps,
+            "blockers": report.blockers,
+        }
+        for report in reports
+    ]

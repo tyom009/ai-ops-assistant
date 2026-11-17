@@ -28,6 +28,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
 
 from ai.services import analyze_report, analyze_urgency
+from ai.services import answer_manager_question
 from ai.services import create_task_priority_approval
 from operations.services import get_manager
 from operations.services import get_pending_tasks
@@ -512,7 +513,14 @@ async def message_handler(message: Message, state: FSMContext):
         await state.set_state(ReportStates.waiting_for_work_done)
         await message.answer("What did you complete today?")
     else:
-        await message.answer("I don't understand that message yet.")
+        manager = await sync_to_async(get_manager)()
+
+        if not manager or manager.telegram_user_id != message.from_user.id:
+            await message.answer("I don't understand that message yet.")
+            return
+
+        answer = await sync_to_async(answer_manager_question)(message.text.strip())
+        await message.answer(answer)
 
 async def main():
     bot = Bot(token=TOKEN)

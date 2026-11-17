@@ -3,6 +3,12 @@ import os
 from google import genai
 import json
 
+from operations.services import (
+    get_task_counts,
+    get_tasks_by_member_name,
+    get_today_reports,
+)
+
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 
 client = genai.Client(api_key=GEMINI_API_KEY)
@@ -208,3 +214,142 @@ def analyze_task_with_gemini(task):
     text = text.replace("```", "")
 
     return json.loads(text)
+
+def understand_manager_question(question):
+    prompt = f"""
+    You are an assistant that understands questions about team tasks.
+
+    Choose the correct action for the manager's question.
+
+    Available actions:
+    - get_task_counts
+    - get_tasks_by_member_name
+    - get_today_reports
+    - get_team_overview
+
+    Manager's question: {question}
+
+    Return JSON only:
+    {{
+        "action": "get_task_counts, get_tasks_by_member_name, get_today_reports, or get_team_overview",
+        "member_name": "team member name or null"
+    }}
+    """
+
+    response = client.interactions.create(
+        model="gemini-3.5-flash-lite",
+        input=prompt,
+    )
+
+    text = response.output_text.strip()
+    text = text.replace("```json", "")
+    text = text.replace("```", "")
+
+    return json.loads(text)
+
+def answer_manager_question(question):
+    result = understand_manager_question(question)
+
+    if result["action"] == "get_task_counts":
+        data = get_task_counts()
+
+        prompt = f"""
+        You are an AI operations assistant.
+
+        Answer the manager's question using this database information:
+
+        {data}
+
+        Manager's question: {question}
+
+        Give a short and clear answer.
+        Do not invent information.
+        """
+
+        response = client.interactions.create(
+            model="gemini-3.5-flash-lite",
+            input=prompt,
+        )
+
+        return response.output_text.strip()
+    
+    elif result["action"] == "get_tasks_by_member_name":
+        member_name = result["member_name"]
+        data = get_tasks_by_member_name(member_name)
+
+        prompt = f"""
+        You are an AI operations assistant.
+
+        Here are the tasks assigned to {member_name}:
+
+        {data}
+
+        Answer the manager's question using this information.
+        Give a short and clear answer.
+        If there are no tasks, say so.
+        Do not invent information.
+        """
+
+        response = client.interactions.create(
+            model="gemini-3.5-flash-lite",
+            input=prompt,
+        )
+
+        return response.output_text.strip()
+
+    elif result["action"] == "get_today_reports":
+        data = get_today_reports()
+
+        prompt = f"""
+        You are an AI operations assistant.
+
+        Here are today's team reports:
+
+        {data}
+
+        Focus on blockers reported by team members.
+        Identify who has blockers and describe them.
+        If nobody has blockers, say so.
+        Do not invent information.
+        """
+
+        response = client.interactions.create(
+            model="gemini-3.5-flash-lite",
+            input=prompt,
+        )
+
+        return response.output_text.strip()
+
+    elif result["action"] == "get_team_overview":
+        task_data = get_task_counts()
+        report_data = get_today_reports()
+
+        prompt = f"""
+        You are an AI operations assistant.
+
+        Task statistics:
+        {task_data}
+
+        Today's team reports:
+        {report_data}
+
+        Give the manager a full team overview.
+        Include:
+        - Task statistics
+        - Team members' work
+        - Next steps
+        - Blockers
+
+        If there are no reports, say so.
+        Do not invent information.
+        """
+
+        response = client.interactions.create(
+            model="gemini-3.5-flash-lite",
+            input=prompt,
+        )
+
+        return response.output_text.strip()
+
+    return "I cannot answer this question yet."
+
