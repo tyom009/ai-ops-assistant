@@ -2,6 +2,7 @@ from operations.services import create_approval_request
 import os
 from google import genai
 import json
+from operations.models import TeamMember
 
 from operations.services import (
     get_task_counts,
@@ -203,10 +204,13 @@ def analyze_task_with_gemini(task):
     }}
     """
 
-    response = client.interactions.create(
-        model="gemini-3.5-flash-lite",
-        input=prompt,
-    )
+    try:
+        response = client.interactions.create(
+            model="gemini-3.5-flash-lite",
+            input=prompt,
+        )
+    except Exception as error:
+        raise ValueError("Gemini API is currently unavailable.") from error
 
     text = response.output_text.strip()
 
@@ -231,21 +235,53 @@ def understand_manager_question(question):
 
     Return JSON only:
     {{
-        "action": "get_task_counts, get_tasks_by_member_name, get_today_reports, or get_team_overview",
+        "action": "one of the available actions",
         "member_name": "team member name or null"
     }}
     """
 
-    response = client.interactions.create(
-        model="gemini-3.5-flash-lite",
-        input=prompt,
-    )
+    try:
+        response = client.interactions.create(
+            model="gemini-3.5-flash-lite",
+            input=prompt,
+        )
+    except Exception as error:
+        raise ValueError("Gemini API is currently unavailable.") from error
 
     text = response.output_text.strip()
     text = text.replace("```json", "")
-    text = text.replace("```", "")
+    text = text.replace("```", "").strip()
 
-    return json.loads(text)
+    try:
+        result = json.loads(text)
+    except json.JSONDecodeError:
+        raise ValueError("Gemini returned invalid JSON.")
+
+    allowed_actions = {
+        "get_task_counts",
+        "get_tasks_by_member_name",
+        "get_today_reports",
+        "get_team_overview",
+    }
+
+    if not isinstance(result, dict):
+        raise ValueError("Gemini response must be a JSON object.")
+
+    if result.get("action") not in allowed_actions:
+        raise ValueError("Gemini returned an unsupported action.")
+
+    if result["action"] == "get_tasks_by_member_name":
+        if not isinstance(result.get("member_name"), str) or not result["member_name"].strip():
+            raise ValueError("A valid member name is required.")
+
+        member_exists = TeamMember.objects.filter(
+            name__iexact=result["member_name"].strip()
+        ).exists()
+
+        if not member_exists:
+            raise ValueError("This team member does not exist.")
+    
+    return result 
 
 def answer_manager_question(question):
     result = understand_manager_question(question)

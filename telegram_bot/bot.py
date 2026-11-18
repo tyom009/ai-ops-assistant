@@ -519,8 +519,13 @@ async def message_handler(message: Message, state: FSMContext):
             await message.answer("I don't understand that message yet.")
             return
 
-        answer = await sync_to_async(answer_manager_question)(message.text.strip())
-        await message.answer(answer)
+        try:
+            answer = await sync_to_async(answer_manager_question)(message.text.strip())
+            await message.answer(answer)
+        except ValueError:
+            await message.answer(
+                "Sorry, I couldn't process your question. Please try again."
+            )
 
 async def main():
     bot = Bot(token=TOKEN)
