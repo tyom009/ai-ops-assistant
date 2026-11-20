@@ -73,6 +73,11 @@ def get_approval_keyboard(request_id):
 async def start_handler(message: Message):
     await message.answer("Hello! I'm your AI Operations Assistant.")
 
+@dp.message(Command("myreport"))
+async def my_report_handler(message: Message, state: FSMContext):
+    await state.set_state(ReportStates.waiting_for_work_done)
+    await message.answer("What did you complete today?")
+
 @dp.message(Command("my_tasks"))
 async def my_tasks_handler(message: Message):
     telegram_user_id = message.from_user.id
