@@ -128,3 +128,22 @@ STATIC_URL = 'static/'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Celery Configuration
+CELERY_BROKER_URL = "redis://127.0.0.1:6379/0"
+CELERY_RESULT_BACKEND = "redis://127.0.0.1:6379/1"
+
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+
+CELERY_TIMEZONE = "Asia/Yerevan"
+
+from celery.schedules import crontab
+
+CELERY_BEAT_SCHEDULE = {
+    "daily-report-reminders": {
+        "task": "operations.tasks.send_daily_report_reminders",
+        "schedule": crontab(hour=18, minute=0),
+    },
+}

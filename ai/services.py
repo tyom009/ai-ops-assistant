@@ -42,65 +42,121 @@ VAGUE_BLOCKER_ANSWERS = [
 #---------- Urgent part ----------
 URGENT_PHRASES = [
     "production is down",
+    "production outage",
     "system is down",
     "critical",
     "users cannot access",
+    "database connection failure",
 ]
 
 def analyze_report(work_done, next_steps, blockers):
-    if not work_done.strip():
+    # 1. Basic Python validation
+    fields = {
+        "work_done": work_done,
+        "next_steps": next_steps,
+        "blockers": blockers,
+    }
+
+    for field, value in fields.items():
+        if not value.strip():
+            return {
+                "is_clear": False,
+                "needs_follow_up": True,
+                "field": field,
+                "reason": f"{field} is empty.",
+                "follow_up_question": f"Please provide your {field.replace('_', ' ')}.",
+            }
+
+    # 2. Prepare the Gemini prompt
+    prompt = f"""
+You are an AI assistant that checks daily work reports.
+
+Analyze these three fields:
+
+Work done: {work_done}
+Next steps: {next_steps}
+Blockers: {blockers}
+
+Your job:
+- Check whether the work description explains what was actually done.
+- Check whether the next steps describe a clear future action.
+- Check whether blockers are explained, or the employee clearly says there are no blockers.
+- Do not invent information.
+- If one field needs more details, select only that field.
+- If all three fields are sufficiently clear, accept the report.
+
+Return ONLY a valid JSON object with this structure:
+
+{{
+    "is_clear": false,
+    "field": "work_done",
+    "reason": "The work description lacks details.",
+    "follow_up_question": "What exactly did you complete?"
+}}
+
+For a clear report, use:
+{{
+    "is_clear": true,
+    "field": null,
+    "reason": null,
+    "follow_up_question": null
+}}
+
+The field must be one of:
+work_done, next_steps, blockers, or null.
+
+Do not include Markdown or explanations outside the JSON.
+"""
+
+    # 3. Send the request to Gemini
+    try:
+        response = client.interactions.create(
+            model="gemini-3.5-flash-lite",
+            input=prompt,
+        )
+    except Exception as error:
+        raise ValueError("Gemini API is currently unavailable.") from error
+
+    # 4. Parse Gemini's JSON response
+    text = response.output_text.strip()
+    text = text.replace("```json", "")
+    text = text.replace("```", "")
+
+    try:
+        result = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ValueError("Gemini returned invalid JSON.") from error
+
+    # 5. Validate the response
+    if not isinstance(result, dict):
+        raise ValueError("Gemini response must be a JSON object.")
+
+    if not isinstance(result.get("is_clear"), bool):
+        raise ValueError("Gemini returned an invalid is_clear value.")
+
+    if result["is_clear"]:
         return {
-            "is_clear": False,
-            "needs_follow_up": True,
-            "field": "work_done",
-            "reason": "Work description is empty.",
+            "is_clear": True,
+            "needs_follow_up": False,
+            "field": None,
+            "reason": None,
+            "follow_up_question": None,
         }
 
-    if work_done.lower().strip() in VAGUE_WORK_ANSWERS:
-        return {
-            "is_clear": False,
-            "needs_follow_up": True,
-            "field": "work_done",
-            "reason": "Work description is too vague.",
-        }
+    allowed_fields = ["work_done", "next_steps", "blockers"]
 
-    if not next_steps.strip():
-        return {
-            "is_clear": False,
-            "needs_follow_up": True,
-            "field": "next_steps",
-            "reason": "Next steps are empty.",
-        }
+    if result.get("field") not in allowed_fields:
+        raise ValueError("Gemini returned an unsupported report field.")
 
-    if next_steps.lower().strip() in VAGUE_NEXT_STEP_ANSWERS:
-        return {
-            "is_clear": False,
-            "needs_follow_up": True,
-            "field": "next_steps",
-            "reason": "Next steps are too vague.",
-        }
-
-    if not blockers.strip():
-        return {
-            "is_clear": False,
-            "needs_follow_up": True,
-            "field": "blockers",
-            "reason": "Blocker description is empty.",
-        }
-
-    if blockers.lower().strip() in VAGUE_BLOCKER_ANSWERS:
-        return {
-            "is_clear": False,
-            "needs_follow_up": True,
-            "field": "blockers",
-            "reason": "Blocker description is too vague.",
-        }
+    if not isinstance(result.get("follow_up_question"), str) or not result["follow_up_question"].strip():
+        raise ValueError("Gemini did not provide a valid follow-up question.")
 
     return {
-        "is_clear": True,
-        "needs_follow_up": False,
-        "field": None,
-        "reason": None,
+        "is_clear": False,
+        "needs_follow_up": True,
+        "field": result["field"],
+        "reason": result.get("reason"),
+        "follow_up_question": result["follow_up_question"],
     }
 
 def analyze_urgency(blockers):
@@ -221,15 +277,22 @@ def analyze_task_with_gemini(task):
 
 def understand_manager_question(question):
     prompt = f"""
-    You are an assistant that understands questions about team tasks.
+    You are an AI assistant that understands manager questions about a team.
 
-    Choose the correct action for the manager's question.
+    Choose exactly one action based on the manager's question.
 
     Available actions:
-    - get_task_counts
-    - get_tasks_by_member_name
-    - get_today_reports
-    - get_team_overview
+    - get_task_counts: Questions about the number of pending, completed, or in-progress tasks.
+    - get_tasks_by_member_name: Questions about tasks assigned to a specific employee.
+    - get_today_reports: Questions about what an employee did today, their completed work, next steps, or blockers.
+    - get_team_overview: General questions about the team's overall activity and status.
+
+    Important rules:
+    - "What did Anna work on today?" means get_today_reports.
+    - "What did Anna complete today?" means get_today_reports.
+    - "What are Anna's blockers?" means get_today_reports.
+    - "What tasks are assigned to Anna?" means get_tasks_by_member_name.
+    - Questions about daily work reports must NEVER use get_tasks_by_member_name.
 
     Manager's question: {question}
 

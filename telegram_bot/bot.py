@@ -181,26 +181,24 @@ async def process_blockers(message: Message, state: FSMContext, bot: Bot):
     await state.update_data(blockers=message.text)
     data = await state.get_data()
 
-    analysis = analyze_report(
-        work_done=data["work_done"],
-        next_steps=data["next_steps"],
-        blockers=data["blockers"],
-    )
+    try:
+        analysis = await sync_to_async(analyze_report)(
+            work_done=data["work_done"],
+            next_steps=data["next_steps"],
+            blockers=data["blockers"],
+        )
+    except ValueError:
+        await message.answer(
+            "Sorry, I couldn't analyze your report right now. Please try again."
+        )
+        return
     
     if not analysis["is_clear"]:
         await state.update_data(correction_field=analysis["field"])
 
-        if analysis["field"] == "work_done":
-            await message.answer("Please describe what work you completed.")
-
-        elif analysis["field"] == "next_steps":
-            await message.answer("Please describe your next steps.")
-
-        elif analysis["field"] == "blockers":
-            await message.answer("Please describe your blockers.")
+        await message.answer(analysis["follow_up_question"])
 
         await state.set_state(ReportStates.waiting_for_correction)
-        
         return
 
     is_urgent = analyze_urgency(data["blockers"])
@@ -413,23 +411,22 @@ async def process_correction(message: Message, state: FSMContext, bot: Bot):
 
     data = await state.get_data()
 
-    analysis = analyze_report(
-        work_done=data["work_done"],
-        next_steps=data["next_steps"],
-        blockers=data["blockers"],
-    )
+    try:
+        analysis = await sync_to_async(analyze_report)(
+            work_done=data["work_done"],
+            next_steps=data["next_steps"],
+            blockers=data["blockers"],
+        )
+    except ValueError:
+        await message.answer(
+            "Sorry, I couldn't analyze your report right now. Please try again."
+        )
+        return
 
     if not analysis["is_clear"]:
         await state.update_data(correction_field=analysis["field"])
 
-        if analysis["field"] == "work_done":
-            await message.answer("Please describe what work you completed.")
-
-        elif analysis["field"] == "next_steps":
-            await message.answer("Please describe your next steps.")
-
-        elif analysis["field"] == "blockers":
-            await message.answer("Please describe your blockers.")
+        await message.answer(analysis["follow_up_question"])
 
         return
 
